@@ -4,9 +4,17 @@ import {
   createRoom,
   setReady,
   startRound,
+  type GameAction,
   type RoomState
 } from "@text-mahjong/core";
 import { ManualPeer, type PeerStatus } from "./webrtc";
+import {
+  createActionRequest,
+  createError,
+  createSnapshot,
+  parseSessionMessage,
+  type SessionRole
+} from "./session";
 import "./styles.css";
 
 type AppState = {
@@ -17,6 +25,7 @@ type AppState = {
   peerStatus: PeerStatus;
   localSignal: string;
   remoteSignal: string;
+  role: SessionRole;
 };
 
 const appRoot = document.querySelector<HTMLElement>("#app");
@@ -34,7 +43,8 @@ let state: AppState = {
   message: "创建房间后，加入一名玩家并准备开局。",
   peerStatus: "idle",
   localSignal: "",
-  remoteSignal: ""
+  remoteSignal: "",
+  role: "local"
 };
 let peer: ManualPeer | null = null;
 
@@ -112,7 +122,7 @@ function render(): void {
       <section class="network" aria-label="手动联机">
         <div class="network-head">
           <span>WebRTC 手动信令</span>
-          <strong>${networkLabel(state.peerStatus)}</strong>
+          <strong>${networkLabel(state.peerStatus)} · ${roleLabel(state.role)}</strong>
         </div>
         <div class="network-actions">
           <button data-action="createOffer">房主生成</button>
@@ -175,33 +185,25 @@ async function runAction(action: string): Promise<void> {
     if (action === "addGuest") {
       state = {
         ...state,
-        room: addPlayer(state.room, { id: "guest", name: "Guest" }),
         message: "客人已加入。"
       };
+      commitRoom(addPlayer(state.room, { id: "guest", name: "Guest" }), "客人已加入。");
     }
     if (action === "readyAll") {
       let room = state.room;
       for (const player of room.players) {
         room = setReady(room, player.id, true);
       }
-      state = { ...state, room, message: "全员已准备。" };
+      commitRoom(room, "全员已准备。");
     }
     if (action === "start") {
-      state = {
-        ...state,
-        room: startRound(state.room, Date.now()),
-        selectedTileId: null,
-        message: "牌局开始，当前玩家先摸牌。"
-      };
+      commitRoom(startRound(state.room, Date.now()), "牌局开始，当前玩家先摸牌。");
+      state = { ...state, selectedTileId: null };
     }
     if (action === "draw") {
       const playerId = state.room.currentPlayerId;
       if (!playerId) throw new Error("no current player");
-      state = {
-        ...state,
-        room: applyAction(state.room, { type: "draw", playerId }),
-        message: "摸牌完成，选择一张牌弃掉或提交胡牌。"
-      };
+      requestOrApplyAction({ type: "draw", playerId }, "摸牌完成，选择一张牌弃掉或提交胡牌。");
     }
     if (action === "discard") {
       discardSelectedTile();
@@ -244,31 +246,83 @@ async function acceptAnswer(): Promise<void> {
 
 function createPeer(role: "host" | "guest"): ManualPeer {
   const nextPeer = new ManualPeer(role);
+  state = { ...state, role };
   nextPeer.onStatus((peerStatus) => {
     state = { ...state, peerStatus };
+    if (peerStatus === "open" && role === "host") {
+      nextPeer.send(createSnapshot(state.room, "房主同步当前局面。"));
+    }
     render();
   });
   nextPeer.onMessage((message) => {
-    state = { ...state, message: `收到联机消息：${JSON.stringify(message)}` };
+    handlePeerMessage(message);
     render();
   });
   return nextPeer;
+}
+
+function handlePeerMessage(message: unknown): void {
+  const parsed = parseSessionMessage(message);
+  if (!parsed) {
+    state = { ...state, message: `收到未知消息：${JSON.stringify(message)}` };
+    return;
+  }
+
+  if (parsed.type === "snapshot") {
+    state = {
+      ...state,
+      room: parsed.room,
+      selectedTileId: null,
+      message: parsed.note
+    };
+    return;
+  }
+
+  if (parsed.type === "error") {
+    state = { ...state, message: parsed.message };
+    return;
+  }
+
+  if (state.role !== "host") return;
+
+  try {
+    const nextRoom = applyAction(state.room, parsed.action);
+    commitRoom(nextRoom, "房主已确认远端操作。");
+  } catch (error) {
+    peer?.send(createError(error instanceof Error ? error.message : "远端操作失败"));
+  }
+}
+
+function requestOrApplyAction(action: GameAction, note: string): void {
+  if (state.role === "guest") {
+    peer?.send(createActionRequest(action));
+    state = { ...state, message: "已发送操作请求，等待房主确认。" };
+    return;
+  }
+
+  commitRoom(applyAction(state.room, action), note);
+}
+
+function commitRoom(room: RoomState, note: string): void {
+  state = { ...state, room, message: note };
+  if (state.role === "host" && state.peerStatus === "open") {
+    peer?.send(createSnapshot(room, note));
+  }
 }
 
 function discardSelectedTile(): void {
   const playerId = state.room.currentPlayerId;
   if (!playerId || !state.selectedTileId) throw new Error("请选择要弃掉的牌");
 
-  state = {
-    ...state,
-    room: applyAction(state.room, {
+  requestOrApplyAction(
+    {
       type: "discard",
       playerId,
       tileId: state.selectedTileId
-    }),
-    selectedTileId: null,
-    message: "弃牌完成，轮到下一位玩家。"
-  };
+    },
+    "弃牌完成，轮到下一位玩家。"
+  );
+  state = { ...state, selectedTileId: null };
 }
 
 function submitWin(phrase: string): void {
@@ -279,18 +333,17 @@ function submitWin(phrase: string): void {
     const player = state.room.players.find((candidate) => candidate.id === playerId);
     const tileIds = player?.hand.map((tile) => tile.id) ?? [];
 
-    state = {
-      ...state,
-      room: applyAction(state.room, {
+    requestOrApplyAction(
+      {
         type: "submitWin",
         playerId,
         phrase,
         tileIds,
         accepted: true
-      }),
-      phrase: "",
-      message: `房主确认「${phrase}」胡牌。`
-    };
+      },
+      `房主确认「${phrase}」胡牌。`
+    );
+    state = { ...state, phrase: "" };
   } catch (error) {
     state = { ...state, message: error instanceof Error ? error.message : "胡牌失败" };
   }
@@ -334,6 +387,12 @@ function networkLabel(status: PeerStatus): string {
   if (status === "closed") return "已关闭";
   if (status === "error") return "错误";
   return "未连接";
+}
+
+function roleLabel(role: SessionRole): string {
+  if (role === "host") return "房主";
+  if (role === "guest") return "客人";
+  return "本地";
 }
 
 function escapeHtml(value: string): string {
