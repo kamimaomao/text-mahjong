@@ -31,7 +31,7 @@ button {
 
 .game-shell {
   display: grid;
-  grid-template-rows: auto auto minmax(180px, 1fr) auto auto auto;
+  grid-template-rows: auto auto minmax(180px, 1fr) auto auto auto auto;
   gap: 12px;
   width: min(100vw, 430px);
   min-height: 100vh;
@@ -241,6 +241,63 @@ h1 {
   background: #ffffff;
   color: #111917;
   font-size: 15px;
+}
+
+.network {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid #cfd8d3;
+  border-radius: 7px;
+  background: #ffffff;
+}
+
+.network-head,
+.network-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.network-head {
+  color: #0f352e;
+  font-size: 13px;
+}
+
+.network-head strong {
+  color: #c33b2f;
+}
+
+.network-actions button {
+  flex: 1;
+  min-height: 36px;
+  border-radius: 6px;
+  background: #243a35;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.network label {
+  display: grid;
+  gap: 4px;
+  color: #52635e;
+  font-size: 12px;
+}
+
+.network textarea {
+  width: 100%;
+  min-height: 52px;
+  max-height: 96px;
+  resize: vertical;
+  padding: 8px;
+  border: 1px solid #b8c4bf;
+  border-radius: 6px;
+  background: #f8faf8;
+  color: #111917;
+  font-size: 11px;
+  line-height: 1.35;
 }
 
 @media (max-width: 360px) {

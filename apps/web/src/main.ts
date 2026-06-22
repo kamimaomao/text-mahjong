@@ -6,6 +6,7 @@ import {
   startRound,
   type RoomState
 } from "@text-mahjong/core";
+import { ManualPeer, type PeerStatus } from "./webrtc";
 import "./styles.css";
 
 type AppState = {
@@ -13,6 +14,9 @@ type AppState = {
   selectedTileId: string | null;
   phrase: string;
   message: string;
+  peerStatus: PeerStatus;
+  localSignal: string;
+  remoteSignal: string;
 };
 
 const appRoot = document.querySelector<HTMLElement>("#app");
@@ -27,8 +31,12 @@ let state: AppState = {
   room: createRoom("room-local", "host"),
   selectedTileId: null,
   phrase: "",
-  message: "创建房间后，加入一名玩家并准备开局。"
+  message: "创建房间后，加入一名玩家并准备开局。",
+  peerStatus: "idle",
+  localSignal: "",
+  remoteSignal: ""
 };
+let peer: ManualPeer | null = null;
 
 render();
 
@@ -100,6 +108,26 @@ function render(): void {
         <input name="phrase" value="${escapeHtml(state.phrase)}" placeholder="输入胡牌文字，例如 我爱你" />
         <button ${state.room.phase === "playing" ? "" : "disabled"}>提交胡牌</button>
       </form>
+
+      <section class="network" aria-label="手动联机">
+        <div class="network-head">
+          <span>WebRTC 手动信令</span>
+          <strong>${networkLabel(state.peerStatus)}</strong>
+        </div>
+        <div class="network-actions">
+          <button data-action="createOffer">房主生成</button>
+          <button data-action="createAnswer">客人应答</button>
+          <button data-action="acceptAnswer">房主导入</button>
+        </div>
+        <label>
+          本机信令
+          <textarea name="localSignal" readonly>${state.localSignal}</textarea>
+        </label>
+        <label>
+          远端信令
+          <textarea name="remoteSignal" placeholder="粘贴对方发来的 offer 或 answer">${state.remoteSignal}</textarea>
+        </label>
+      </section>
     </section>
   `;
 }
@@ -118,7 +146,7 @@ app.addEventListener("click", (event) => {
   const actionButton = target.closest<HTMLButtonElement>("[data-action]");
   if (!actionButton) return;
 
-  runAction(actionButton.dataset.action ?? "");
+  void runAction(actionButton.dataset.action ?? "");
 });
 
 app.addEventListener("submit", (event) => {
@@ -136,7 +164,13 @@ app.addEventListener("input", (event) => {
   state = { ...state, phrase: target.value };
 });
 
-function runAction(action: string): void {
+app.addEventListener("input", (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLTextAreaElement) || target.name !== "remoteSignal") return;
+  state = { ...state, remoteSignal: target.value };
+});
+
+async function runAction(action: string): Promise<void> {
   try {
     if (action === "addGuest") {
       state = {
@@ -172,11 +206,53 @@ function runAction(action: string): void {
     if (action === "discard") {
       discardSelectedTile();
     }
+    if (action === "createOffer") {
+      await createOffer();
+    }
+    if (action === "createAnswer") {
+      await createAnswer();
+    }
+    if (action === "acceptAnswer") {
+      await acceptAnswer();
+    }
   } catch (error) {
     state = { ...state, message: error instanceof Error ? error.message : "操作失败" };
   }
 
   render();
+}
+
+async function createOffer(): Promise<void> {
+  peer?.close();
+  peer = createPeer("host");
+  const localSignal = await peer.createOffer();
+  state = { ...state, localSignal, message: "已生成房主 offer，发给客人。" };
+}
+
+async function createAnswer(): Promise<void> {
+  peer?.close();
+  peer = createPeer("guest");
+  const localSignal = await peer.acceptOfferAndCreateAnswer(state.remoteSignal);
+  state = { ...state, localSignal, message: "已生成客人 answer，发回房主。" };
+}
+
+async function acceptAnswer(): Promise<void> {
+  if (!peer) peer = createPeer("host");
+  await peer.acceptAnswer(state.remoteSignal);
+  state = { ...state, message: "已导入客人 answer，等待通道打开。" };
+}
+
+function createPeer(role: "host" | "guest"): ManualPeer {
+  const nextPeer = new ManualPeer(role);
+  nextPeer.onStatus((peerStatus) => {
+    state = { ...state, peerStatus };
+    render();
+  });
+  nextPeer.onMessage((message) => {
+    state = { ...state, message: `收到联机消息：${JSON.stringify(message)}` };
+    render();
+  });
+  return nextPeer;
 }
 
 function discardSelectedTile(): void {
@@ -250,6 +326,14 @@ function phaseLabel(room: RoomState): string {
   if (room.phase === "finished" && room.result?.kind === "draw") return "流局";
   if (room.phase === "playing") return "对局中";
   return "等待中";
+}
+
+function networkLabel(status: PeerStatus): string {
+  if (status === "open") return "已连接";
+  if (status === "connecting") return "连接中";
+  if (status === "closed") return "已关闭";
+  if (status === "error") return "错误";
+  return "未连接";
 }
 
 function escapeHtml(value: string): string {
