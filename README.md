@@ -33,6 +33,11 @@ When the DataChannel opens, host snapshots are the official game state.
 
 - 2 to 4 players.
 - 140 text tiles plus 4 wildcard flower tiles.
+- The text deck uses a meme-ready weighted distribution rather than flat counts:
+  - high-frequency glue: `我/你/的/了/不/没/是/要`
+  - tone and reaction: `啊/吧/吗/呢/哈/笑`
+  - work and social setup: `班/钱/活/加/老/板/领/导/客/户`
+  - punchline pieces: `摆/卷/躺/装/废/疯/尴/尬/社/死/绝/离/谱`
 - Each player starts with 7 tiles.
 - Turn flow: draw one tile, discard one tile, or submit a phrase.
 - Wildcard flower tiles can satisfy missing phrase characters.

@@ -19,6 +19,19 @@ describe("text mahjong core", () => {
     expect(deck.some((tile) => tile.text === "我")).toBe(true);
   });
 
+  it("weights meme-ready text tiles instead of using a flat distribution", () => {
+    const deck = createDeck();
+
+    expect(countText(deck, "我")).toBe(6);
+    expect(countText(deck, "班")).toBe(6);
+    expect(countText(deck, "钱")).toBe(4);
+    expect(countText(deck, "啊")).toBe(4);
+    expect(countText(deck, "摆")).toBe(2);
+    expect(countText(deck, "躺")).toBe(2);
+    expect(countText(deck, "谱")).toBe(2);
+    expect(deck.filter((tile) => tile.kind === "text")).toHaveLength(140);
+  });
+
   it("shuffles deterministically with the same seed", () => {
     const deck = createDeck();
 
@@ -123,4 +136,8 @@ function createStartedRoom(options: { deckSize?: number } = {}) {
   room = setReady(room, "host", true);
   room = setReady(room, "guest", true);
   return startRound(room, 3, options);
+}
+
+function countText(deck: ReturnType<typeof createDeck>, text: string) {
+  return deck.filter((tile) => tile.kind === "text" && tile.text === text).length;
 }
