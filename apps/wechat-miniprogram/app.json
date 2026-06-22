@@ -1,0 +1,9 @@
+{
+  "pages": ["pages/lobby/lobby"],
+  "window": {
+    "navigationBarTitleText": "文字麻将",
+    "navigationBarBackgroundColor": "#174d41",
+    "navigationBarTextStyle": "white",
+    "backgroundColor": "#eef2ef"
+  }
+}
