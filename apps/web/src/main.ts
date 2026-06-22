@@ -7,6 +7,7 @@ import {
   type GameAction,
   type RoomState
 } from "@text-mahjong/core";
+import { getSeatLayouts, moveItemById, type SeatPosition } from "./layout";
 import { ManualPeer, type PeerStatus } from "./webrtc";
 import {
   createActionRequest,
@@ -26,6 +27,7 @@ type AppState = {
   localSignal: string;
   remoteSignal: string;
   role: SessionRole;
+  draggedTileId: string | null;
 };
 
 const appRoot = document.querySelector<HTMLElement>("#app");
@@ -44,7 +46,8 @@ let state: AppState = {
   peerStatus: "idle",
   localSignal: "",
   remoteSignal: "",
-  role: "local"
+  role: "local",
+  draggedTileId: null
 };
 let peer: ManualPeer | null = null;
 
@@ -56,6 +59,7 @@ function render(): void {
   );
   const activePlayer = currentPlayer ?? state.room.players[0];
   const selectedTile = activePlayer?.hand.find((tile) => tile.id === state.selectedTileId);
+  const seats = getSeatLayouts(state.room.players.map((player) => player.id));
   const canStart =
     state.room.phase === "lobby" &&
     state.room.players.length >= 2 &&
@@ -73,28 +77,17 @@ function render(): void {
         <div class="phase">${phaseLabel(state.room)}</div>
       </header>
 
-      <section class="players" aria-label="玩家">
-        ${state.room.players.map(renderPlayer).join("")}
+      <section class="mahjong-table" aria-label="正方形麻将桌">
+        ${seats.map((seat) => renderSeat(seat.playerId, seat.position)).join("")}
+        ${seats.map((seat) => renderDiscardZone(seat.playerId, seat.position)).join("")}
+        <div class="wall-counter" aria-label="牌墙剩余">
+          <span>牌墙</span>
+          <strong>${state.room.deck.length}</strong>
+          <span>剩余</span>
+        </div>
       </section>
 
-      <section class="table" aria-label="牌桌">
-        <div class="table-meta">
-          <span>牌墙 ${state.room.deck.length}</span>
-          <span>弃牌 ${state.room.discards.length}</span>
-          <span>版本 ${state.room.stateVersion}</span>
-        </div>
-        <div class="discard-stream">
-          ${
-            state.room.discards.length === 0
-              ? `<span class="empty">等待第一张弃牌</span>`
-              : state.room.discards
-                  .slice(-14)
-                  .map((discard) => `<span class="discard">${discard.tile.text}</span>`)
-                  .join("")
-          }
-        </div>
-        <div class="message">${state.message}</div>
-      </section>
+      <div class="message">${state.message}</div>
 
       <section class="hand-panel" aria-label="当前手牌">
         <div class="hand-title">
@@ -107,7 +100,7 @@ function render(): void {
       </section>
 
       <section class="controls" aria-label="操作">
-        <button data-action="addGuest" ${state.room.players.length >= 2 ? "disabled" : ""}>加客人</button>
+        <button data-action="addGuest" ${state.room.phase !== "lobby" || state.room.players.length >= 4 ? "disabled" : ""}>加玩家</button>
         <button data-action="readyAll" ${state.room.phase !== "lobby" ? "disabled" : ""}>全员准备</button>
         <button data-action="start" ${canStart ? "" : "disabled"}>开局</button>
         <button data-action="draw" ${canDraw ? "" : "disabled"}>摸牌</button>
@@ -180,14 +173,55 @@ app.addEventListener("input", (event) => {
   state = { ...state, remoteSignal: target.value };
 });
 
+app.addEventListener("dragstart", (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return;
+  const tileButton = target.closest<HTMLButtonElement>("[data-tile-id]");
+  if (!tileButton) return;
+
+  const tileId = tileButton.dataset.tileId;
+  if (!tileId) return;
+  state = { ...state, draggedTileId: tileId };
+  event.dataTransfer?.setData("text/plain", tileId);
+  event.dataTransfer?.setDragImage(tileButton, tileButton.clientWidth / 2, tileButton.clientHeight / 2);
+});
+
+app.addEventListener("dragover", (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return;
+  if (!target.closest("[data-tile-id]")) return;
+  event.preventDefault();
+});
+
+app.addEventListener("drop", (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return;
+  const tileButton = target.closest<HTMLButtonElement>("[data-tile-id]");
+  const targetTileId = tileButton?.dataset.tileId;
+  const draggedTileId = event.dataTransfer?.getData("text/plain") || state.draggedTileId;
+  if (!targetTileId || !draggedTileId) return;
+
+  event.preventDefault();
+  reorderHand(draggedTileId, targetTileId);
+  render();
+});
+
+app.addEventListener("dragend", () => {
+  state = { ...state, draggedTileId: null };
+});
+
 async function runAction(action: string): Promise<void> {
   try {
     if (action === "addGuest") {
+      const playerNumber = state.room.players.length + 1;
       state = {
         ...state,
-        message: "客人已加入。"
+        message: `玩家${playerNumber}已加入。`
       };
-      commitRoom(addPlayer(state.room, { id: "guest", name: "Guest" }), "客人已加入。");
+      commitRoom(
+        addPlayer(state.room, { id: `guest-${playerNumber}`, name: `玩家${playerNumber}` }),
+        `玩家${playerNumber}已加入。`
+      );
     }
     if (action === "readyAll") {
       let room = state.room;
@@ -325,6 +359,24 @@ function discardSelectedTile(): void {
   state = { ...state, selectedTileId: null };
 }
 
+function reorderHand(draggedTileId: string, targetTileId: string): void {
+  const playerId = state.room.currentPlayerId ?? state.room.players[0]?.id;
+  if (!playerId) return;
+
+  state = {
+    ...state,
+    room: {
+      ...state.room,
+      players: state.room.players.map((player) =>
+        player.id === playerId
+          ? { ...player, hand: moveItemById(player.hand, draggedTileId, targetTileId) }
+          : player
+      )
+    },
+    draggedTileId: null
+  };
+}
+
 function submitWin(phrase: string): void {
   try {
     const playerId = state.room.currentPlayerId;
@@ -351,22 +403,38 @@ function submitWin(phrase: string): void {
   render();
 }
 
-function renderPlayer(player: RoomState["players"][number]): string {
+function renderSeat(playerId: string, position: SeatPosition): string {
+  const player = state.room.players.find((candidate) => candidate.id === playerId);
+  if (!player) return "";
   const isCurrent = state.room.currentPlayerId === player.id;
+  const lastDiscard = [...state.room.discards].reverse().find((discard) => discard.playerId === player.id);
   return `
-    <article class="player ${isCurrent ? "current" : ""}">
+    <article class="table-seat seat-${position} ${isCurrent ? "current" : ""}">
       <strong>${player.name}</strong>
-      <span>${player.ready ? "已准备" : "未准备"}</span>
-      <span>${player.hand.length} 张</span>
-      <span>${player.score} 分</span>
+      <span>${player.ready ? "已准备" : "未准备"} · ${player.hand.length}张</span>
+      <span>${player.score}分${lastDiscard ? ` · 弃「${lastDiscard.tile.text}」` : ""}</span>
     </article>
   `;
+}
+
+function renderDiscardZone(playerId: string, position: SeatPosition): string {
+  const player = state.room.players.find((candidate) => candidate.id === playerId);
+  const discards = state.room.discards.filter((discard) => discard.playerId === playerId).slice(-8);
+  return `
+    <div class="discard-zone discard-${position}" aria-label="${player?.name ?? "玩家"}弃牌区">
+      ${discards.length === 0 ? `<span class="discard-empty">弃牌区</span>` : discards.map((discard) => renderDiscard(discard.tile.text)).join("")}
+    </div>
+  `;
+}
+
+function renderDiscard(text: string): string {
+  return `<span class="mini-tile">${text}</span>`;
 }
 
 function renderTile(id: string, text: string, kind: string): string {
   const selected = state.selectedTileId === id;
   return `
-    <button class="tile ${kind === "wildcard" ? "wildcard" : ""} ${selected ? "selected" : ""}" data-tile-id="${id}">
+    <button class="tile ${kind === "wildcard" ? "wildcard" : ""} ${selected ? "selected" : ""}" data-tile-id="${id}" draggable="true">
       <span>${text}</span>
     </button>
   `;

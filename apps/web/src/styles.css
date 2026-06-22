@@ -31,7 +31,7 @@ button {
 
 .game-shell {
   display: grid;
-  grid-template-rows: auto auto minmax(180px, 1fr) auto auto auto auto;
+  grid-template-rows: auto auto auto auto auto;
   gap: 12px;
   width: min(100vw, 430px);
   min-height: 100vh;
@@ -71,82 +71,163 @@ h1 {
   text-align: center;
 }
 
-.players {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+.mahjong-table {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  border: 2px solid #174d41;
+  border-radius: 8px;
+  background:
+    radial-gradient(circle at center, rgba(255, 255, 255, 0.18), transparent 30%),
+    linear-gradient(135deg, #1f7c66, #125443);
+  box-shadow: inset 0 0 0 6px rgba(255, 255, 255, 0.08);
 }
 
-.player {
+.table-seat {
+  position: absolute;
   display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 4px 8px;
-  min-height: 64px;
-  padding: 10px;
-  border: 1px solid #cfd8d3;
+  gap: 2px;
+  min-width: 86px;
+  max-width: 132px;
+  padding: 7px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
   border-radius: 7px;
-  background: #ffffff;
-  color: #1e2b28;
-  font-size: 12px;
+  background: rgba(9, 36, 31, 0.82);
+  color: #ffffff;
+  font-size: 11px;
+  line-height: 1.25;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.18);
 }
 
-.player strong {
-  font-size: 14px;
+.table-seat strong {
+  font-size: 13px;
 }
 
-.player.current {
-  border-color: #c33b2f;
-  box-shadow: 0 0 0 2px rgba(195, 59, 47, 0.12);
+.table-seat span {
+  color: rgba(255, 255, 255, 0.78);
 }
 
-.table {
+.table-seat.current {
+  border-color: #ffd166;
+  box-shadow: 0 0 0 2px rgba(255, 209, 102, 0.25);
+}
+
+.seat-bottom {
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+}
+
+.seat-top {
+  left: 50%;
+  top: 8px;
+  transform: translateX(-50%);
+}
+
+.seat-left {
+  left: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.seat-right {
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.wall-counter {
+  position: absolute;
+  left: 50%;
+  top: 50%;
   display: grid;
-  grid-template-rows: auto 1fr auto;
-  gap: 10px;
-  min-height: 0;
-  padding: 12px;
-  border: 1px solid #cfd8d3;
-  border-radius: 7px;
-  background: #ffffff;
-}
-
-.table-meta {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  color: #52635e;
+  place-items: center;
+  width: 82px;
+  height: 82px;
+  transform: translate(-50%, -50%);
+  border: 1px solid rgba(255, 255, 255, 0.42);
+  border-radius: 50%;
+  background: rgba(6, 45, 38, 0.86);
+  color: #dbece6;
   font-size: 12px;
+  line-height: 1;
 }
 
-.discard-stream {
+.wall-counter strong {
+  color: #ffffff;
+  font-size: 30px;
+  line-height: 1;
+}
+
+.discard-zone {
+  position: absolute;
   display: flex;
   align-content: flex-start;
   align-items: flex-start;
   flex-wrap: wrap;
-  gap: 6px;
-  min-height: 96px;
-  overflow: auto;
+  gap: 4px;
+  padding: 4px;
+  border: 1px dashed rgba(255, 255, 255, 0.24);
+  border-radius: 6px;
+  background: rgba(4, 35, 30, 0.18);
 }
 
-.discard,
-.empty {
+.discard-bottom,
+.discard-top {
+  left: 50%;
+  width: 42%;
+  min-height: 44px;
+  transform: translateX(-50%);
+}
+
+.discard-bottom {
+  bottom: 78px;
+}
+
+.discard-top {
+  top: 78px;
+}
+
+.discard-left,
+.discard-right {
+  top: 50%;
+  width: 58px;
+  min-height: 92px;
+  transform: translateY(-50%);
+}
+
+.discard-left {
+  left: 24%;
+}
+
+.discard-right {
+  right: 24%;
+}
+
+.mini-tile,
+.discard-empty {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 34px;
-  height: 42px;
+  width: 24px;
+  height: 30px;
   border: 1px solid #d8dfdb;
-  border-radius: 5px;
+  border-radius: 4px;
   background: #f8faf8;
-  font-size: 20px;
-  font-weight: 800;
+  color: #111917;
+  font-size: 16px;
+  font-weight: 900;
 }
 
-.empty {
-  width: 100%;
-  color: #6f7f79;
-  font-size: 14px;
-  font-weight: 500;
+.discard-empty {
+  width: auto;
+  padding: 0 6px;
+  color: rgba(255, 255, 255, 0.82);
+  background: transparent;
+  border-color: rgba(255, 255, 255, 0.26);
+  font-size: 11px;
+  font-weight: 700;
 }
 
 .message {
@@ -202,6 +283,10 @@ h1 {
 .tile.selected {
   outline: 3px solid #174d41;
   transform: translateY(-3px);
+}
+
+.tile:active {
+  cursor: grabbing;
 }
 
 .controls {
@@ -307,6 +392,26 @@ h1 {
 
   .controls {
     grid-template-columns: repeat(3, 1fr);
+  }
+
+  .table-seat {
+    min-width: 76px;
+    max-width: 108px;
+    padding: 6px;
+    font-size: 10px;
+  }
+
+  .discard-left {
+    left: 23%;
+  }
+
+  .discard-right {
+    right: 23%;
+  }
+
+  .discard-left,
+  .discard-right {
+    width: 48px;
   }
 
   .hand {
