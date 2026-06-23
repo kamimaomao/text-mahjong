@@ -15,21 +15,21 @@ describe("text mahjong core", () => {
     const deck = createDeck();
 
     expect(deck).toHaveLength(144);
-    expect(deck.filter((tile) => tile.kind === "wildcard")).toHaveLength(4);
+    expect(deck.filter((tile) => tile.kind === "wildcard")).toHaveLength(1);
+    expect(deck.filter((tile) => tile.kind === "text")).toHaveLength(143);
     expect(deck.some((tile) => tile.text === "我")).toBe(true);
   });
 
-  it("weights meme-ready text tiles instead of using a flat distribution", () => {
+  it("uses the transcribed public model tile list with explicit duplicates", () => {
     const deck = createDeck();
 
-    expect(countText(deck, "我")).toBe(6);
-    expect(countText(deck, "班")).toBe(6);
-    expect(countText(deck, "钱")).toBe(4);
-    expect(countText(deck, "啊")).toBe(4);
-    expect(countText(deck, "摆")).toBe(2);
-    expect(countText(deck, "躺")).toBe(2);
-    expect(countText(deck, "谱")).toBe(2);
-    expect(deck.filter((tile) => tile.kind === "text")).toHaveLength(140);
+    expect(countText(deck, "我")).toBe(3);
+    expect(countText(deck, "美")).toBe(3);
+    expect(countText(deck, "把")).toBe(2);
+    expect(countText(deck, "的")).toBe(2);
+    expect(countText(deck, "爱")).toBe(2);
+    expect(countText(deck, "色")).toBe(1);
+    expect(countText(deck, "麻")).toBe(1);
   });
 
   it("shuffles deterministically with the same seed", () => {
