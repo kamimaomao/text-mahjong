@@ -276,8 +276,11 @@ h1 {
   border-radius: 6px;
   background: #ffffff;
   color: #111917;
+  cursor: grab;
   font-size: clamp(22px, 8vw, 32px);
   font-weight: 900;
+  touch-action: none;
+  user-select: none;
   box-shadow: 0 2px 0 #d7ded9;
 }
 
@@ -293,6 +296,14 @@ h1 {
 
 .tile:active {
   cursor: grabbing;
+}
+
+.tile.dragging {
+  position: relative;
+  z-index: 5;
+  opacity: 0.88;
+  cursor: grabbing;
+  box-shadow: 0 10px 18px rgba(15, 53, 46, 0.28);
 }
 
 .controls {

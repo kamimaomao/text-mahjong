@@ -28,6 +28,15 @@ type AppState = {
   remoteSignal: string;
   role: SessionRole;
   draggedTileId: string | null;
+  pointerDrag: PointerDrag | null;
+};
+
+type PointerDrag = {
+  tileId: string;
+  pointerId: number;
+  startX: number;
+  startY: number;
+  dragging: boolean;
 };
 
 const appRoot = document.querySelector<HTMLElement>("#app");
@@ -37,6 +46,7 @@ if (!appRoot) {
 }
 
 const app = appRoot;
+const DRAG_THRESHOLD_PX = 8;
 
 let state: AppState = {
   room: createRoom("room-local", "host"),
@@ -47,9 +57,11 @@ let state: AppState = {
   localSignal: "",
   remoteSignal: "",
   role: "local",
-  draggedTileId: null
+  draggedTileId: null,
+  pointerDrag: null
 };
 let peer: ManualPeer | null = null;
+let suppressNextTileClick = false;
 
 render();
 
@@ -107,9 +119,9 @@ function render(): void {
         <button data-action="discard" ${canDiscard ? "" : "disabled"}>弃牌</button>
       </section>
 
-      <form class="win-form" data-action="submitWin">
-        <input name="phrase" value="${escapeHtml(state.phrase)}" placeholder="输入胡牌文字，例如 我爱你" />
-        <button ${state.room.phase === "playing" ? "" : "disabled"}>提交胡牌</button>
+      <form class="win-form">
+        <input name="phrase" type="text" value="${escapeHtml(state.phrase)}" placeholder="输入胡牌文字，例如 我爱你" autocomplete="off" enterkeyhint="done" aria-label="胡牌文字" />
+        <button type="submit" ${state.room.phase === "playing" ? "" : "disabled"}>提交胡牌</button>
       </form>
 
       <section class="network" aria-label="手动联机">
@@ -118,9 +130,9 @@ function render(): void {
           <strong>${networkLabel(state.peerStatus)} · ${roleLabel(state.role)}</strong>
         </div>
         <div class="network-actions">
-          <button data-action="createOffer">房主生成</button>
-          <button data-action="createAnswer">客人应答</button>
-          <button data-action="acceptAnswer">房主导入</button>
+          <button type="button" data-action="createOffer">房主生成</button>
+          <button type="button" data-action="createAnswer">客人应答</button>
+          <button type="button" data-action="acceptAnswer">房主导入</button>
         </div>
         <label>
           本机信令
@@ -141,12 +153,16 @@ app.addEventListener("click", (event) => {
 
   const tileButton = target.closest<HTMLButtonElement>("[data-tile-id]");
   if (tileButton) {
+    if (suppressNextTileClick) {
+      suppressNextTileClick = false;
+      return;
+    }
     state = { ...state, selectedTileId: tileButton.dataset.tileId ?? null };
     render();
     return;
   }
 
-  const actionButton = target.closest<HTMLButtonElement>("[data-action]");
+  const actionButton = target.closest<HTMLButtonElement>("button[data-action]");
   if (!actionButton) return;
 
   void runAction(actionButton.dataset.action ?? "");
@@ -171,6 +187,54 @@ app.addEventListener("input", (event) => {
   const target = event.target;
   if (!(target instanceof HTMLTextAreaElement) || target.name !== "remoteSignal") return;
   state = { ...state, remoteSignal: target.value };
+});
+
+app.addEventListener("pointerdown", (event) => {
+  if (event.button !== 0) return;
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return;
+  const tileButton = target.closest<HTMLButtonElement>("[data-tile-id]");
+  const tileId = tileButton?.dataset.tileId;
+  if (!tileId) return;
+
+  state = {
+    ...state,
+    draggedTileId: tileId,
+    pointerDrag: {
+      tileId,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      dragging: false
+    }
+  };
+});
+
+window.addEventListener("pointermove", (event) => {
+  const drag = state.pointerDrag;
+  if (!drag || drag.pointerId !== event.pointerId) return;
+
+  const dx = event.clientX - drag.startX;
+  const dy = event.clientY - drag.startY;
+  if (!drag.dragging && Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
+
+  event.preventDefault();
+  if (!drag.dragging) {
+    state = { ...state, pointerDrag: { ...drag, dragging: true } };
+  }
+
+  const tileButton = getTileButton(drag.tileId);
+  if (!tileButton) return;
+  tileButton.classList.add("dragging");
+  tileButton.style.transform = `translate(${dx}px, ${dy}px)`;
+});
+
+window.addEventListener("pointerup", (event) => {
+  finishPointerDrag(event);
+});
+
+window.addEventListener("pointercancel", (event) => {
+  finishPointerDrag(event);
 });
 
 app.addEventListener("dragstart", (event) => {
@@ -395,6 +459,7 @@ function submitWin(phrase: string): void {
       },
       `房主确认「${phrase}」胡牌。`
     );
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     state = { ...state, phrase: "" };
   } catch (error) {
     state = { ...state, message: error instanceof Error ? error.message : "胡牌失败" };
@@ -434,10 +499,57 @@ function renderDiscard(text: string): string {
 function renderTile(id: string, text: string, kind: string): string {
   const selected = state.selectedTileId === id;
   return `
-    <button class="tile ${kind === "wildcard" ? "wildcard" : ""} ${selected ? "selected" : ""}" data-tile-id="${id}" draggable="true">
+    <button type="button" class="tile ${kind === "wildcard" ? "wildcard" : ""} ${selected ? "selected" : ""}" data-tile-id="${id}" draggable="false">
       <span>${text}</span>
     </button>
   `;
+}
+
+function finishPointerDrag(event: PointerEvent): void {
+  const drag = state.pointerDrag;
+  if (!drag || drag.pointerId !== event.pointerId) return;
+
+  const draggedButton = getTileButton(drag.tileId);
+  resetDraggedTile(draggedButton);
+
+  state = { ...state, draggedTileId: null, pointerDrag: null };
+  if (!drag.dragging) return;
+
+  suppressNextTileClick = true;
+  window.setTimeout(() => {
+    suppressNextTileClick = false;
+  });
+  const targetTileId = getTileIdAtPoint(event.clientX, event.clientY, draggedButton);
+  if (!targetTileId || targetTileId === drag.tileId) return;
+
+  reorderHand(drag.tileId, targetTileId);
+  render();
+}
+
+function getTileButton(tileId: string): HTMLButtonElement | null {
+  const tileButtons = app.querySelectorAll<HTMLButtonElement>("[data-tile-id]");
+  return [...tileButtons].find((tileButton) => tileButton.dataset.tileId === tileId) ?? null;
+}
+
+function getTileIdAtPoint(
+  clientX: number,
+  clientY: number,
+  draggedButton: HTMLButtonElement | null
+): string | null {
+  const previousPointerEvents = draggedButton?.style.pointerEvents ?? "";
+  if (draggedButton) draggedButton.style.pointerEvents = "none";
+  const target = document.elementFromPoint(clientX, clientY);
+  if (draggedButton) draggedButton.style.pointerEvents = previousPointerEvents;
+  return target instanceof HTMLElement
+    ? (target.closest<HTMLButtonElement>("[data-tile-id]")?.dataset.tileId ?? null)
+    : null;
+}
+
+function resetDraggedTile(tileButton: HTMLButtonElement | null): void {
+  if (!tileButton) return;
+  tileButton.classList.remove("dragging");
+  tileButton.style.transform = "";
+  tileButton.style.pointerEvents = "";
 }
 
 function phaseLabel(room: RoomState): string {
