@@ -5,6 +5,12 @@ export interface SeatLayout {
   position: SeatPosition;
 }
 
+export type WallSideCounts = Record<SeatPosition, number>;
+
+const TILES_PER_WALL = 36;
+const STACKS_PER_WALL = 18;
+const WALL_DRAW_ORDER: SeatPosition[] = ["right", "top", "left", "bottom"];
+
 const POSITION_BY_COUNT: Record<number, SeatPosition[]> = {
   1: ["bottom"],
   2: ["bottom", "top"],
@@ -18,6 +24,31 @@ export function getSeatLayouts(playerIds: string[]): SeatLayout[] {
     playerId,
     position: positions[index] ?? "bottom"
   }));
+}
+
+export function getWallSideCounts(remainingTiles: number): WallSideCounts {
+  const counts: WallSideCounts = {
+    top: TILES_PER_WALL,
+    right: TILES_PER_WALL,
+    bottom: TILES_PER_WALL,
+    left: TILES_PER_WALL
+  };
+  let consumed = 144 - Math.min(144, Math.max(0, remainingTiles));
+
+  for (const side of WALL_DRAW_ORDER) {
+    const removed = Math.min(consumed, TILES_PER_WALL);
+    counts[side] -= removed;
+    consumed -= removed;
+  }
+
+  return counts;
+}
+
+export function getWallStacks(tileCount: number): number[] {
+  const clampedCount = Math.min(TILES_PER_WALL, Math.max(0, tileCount));
+  return Array.from({ length: STACKS_PER_WALL }, (_, index) =>
+    Math.min(2, Math.max(0, clampedCount - index * 2))
+  );
 }
 
 export function moveItemById<T extends { id: string }>(items: T[], draggedId: string, targetId: string): T[] {

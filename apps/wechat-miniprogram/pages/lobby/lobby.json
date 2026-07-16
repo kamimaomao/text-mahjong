@@ -1,3 +1,5 @@
 {
-  "navigationBarTitleText": "文字麻将"
+  "navigationStyle": "custom",
+  "backgroundColor": "#0c3a32",
+  "disableScroll": true
 }
